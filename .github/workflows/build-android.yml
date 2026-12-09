@@ -1,0 +1,42 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Android SDK and Rust tools
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" "ndk;27.2.12479018" > /dev/null || true
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          rustup target add aarch64-linux-android
+          cargo install cargo-apk
+
+      - name: Patch winit (mouse and gamepad input)
+        run: |
+          cargo fetch
+          src=$(find "$HOME/.cargo/registry/src" -maxdepth 2 -type d -name winit-0.30.13 | head -n 1)
+          mkdir -p android/target
+          cp -r "$src" android/target/winit
+          sed 's/\r$//' android/winit-0.30.13-input.patch | patch -p1 -d android/target/winit
+          cp -r android/res android/target/res
+          mkdir -p android/target/runtime-libs/arm64-v8a
+
+      - name: Build APK
+        working-directory: android
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/m2.keystore" -storepass android -keypass android \
+            -alias m2alpha -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Mercenaries 2 Beta'
+          export CARGO_APK_RELEASE_KEYSTORE="$RUNNER_TEMP/m2.keystore"
+          export CARGO_APK_RELEASE_KEYSTORE_PASSWORD=android
+          cargo apk build --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mercenaries2Beta-apk
+          path: android/target/release/apk/Mercenaries2Beta.apk
