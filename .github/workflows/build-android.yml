@@ -36,7 +36,7 @@ jobs:
               sys.exit("action_button block not found")
           ind = " " * 24
           new = (
-              "let bits = motion_event.button_state().bits();\n"
+              "let bits = motion_event.button_state().0;\n"
               + ind + "static PREV_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n"
               + ind + "let changed = bits ^ PREV_BUTTONS.swap(bits, std::sync::atomic::Ordering::Relaxed);\n"
               + ind + "let button = if changed & 1 != 0 { Some(event::MouseButton::Left) }\n"
@@ -67,4 +67,3 @@ jobs:
         with:
           name: Mercenaries2Beta-apk
           path: android/target/release/apk/Mercenaries2Beta.apk
-          
