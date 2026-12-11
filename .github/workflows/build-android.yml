@@ -24,6 +24,33 @@ jobs:
           mkdir -p android/target
           cp -r "$src" android/target/winit
           sed 's/\r$//' android/winit-0.30.13-input.patch | patch -p1 -d android/target/winit
+          # Android 12 lacks AMotionEvent_getActionButton (API 33)
+          python3 - <<'PYEOF'
+          import re, sys
+          path = 'android/target/winit/src/platform_impl/android/mod.rs'
+          src = open(path, encoding="utf-8").read()
+          pat = re.compile(
+              r"let button = match motion_event\.action_button\(\) \{.*?\n(\s*)\};\n", re.S)
+          m = pat.search(src)
+          if not m:
+              sys.exit("action_button block not found")
+          ind = " " * 24
+          new = (
+              "let bits = motion_event.button_state().bits();\n"
+              + ind + "static PREV_BUTTONS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);\n"
+              + ind + "let changed = bits ^ PREV_BUTTONS.swap(bits, std::sync::atomic::Ordering::Relaxed);\n"
+              + ind + "let button = if changed & 1 != 0 { Some(event::MouseButton::Left) }\n"
+              + ind + "    else if changed & 2 != 0 { Some(event::MouseButton::Right) }\n"
+              + ind + "    else if changed & 4 != 0 { Some(event::MouseButton::Middle) }\n"
+              + ind + "    else if changed & 8 != 0 { Some(event::MouseButton::Back) }\n"
+              + ind + "    else if changed & 16 != 0 { Some(event::MouseButton::Forward) }\n"
+              + ind + "    else { None };\n"
+          )
+          out = src[:m.start()] + new + src[m.end():]
+          assert "action_button" not in out
+          open(path, "w", encoding="utf-8").write(out)
+          print("patched")
+          PYEOF
           cp -r android/res android/target/res
           mkdir -p android/target/runtime-libs/arm64-v8a
 
@@ -40,3 +67,4 @@ jobs:
         with:
           name: Mercenaries2Beta-apk
           path: android/target/release/apk/Mercenaries2Beta.apk
+          
